@@ -481,7 +481,7 @@ inside its atomic claim, so nothing else needs to know about the toggle.
 | Signed OAuth `state` | `supabase/functions/_shared/oauth-state.ts` |
 | Auth return routing (sign-in vs Drive) | `src/utils/auth-return.ts` → `classifyOAuthReturn` |
 | Session kept when `profiles` cannot be read | `src/utils/auth-session.ts` → `profileFromAuthUser`, `shouldClearAuthUser` |
-| `JWT issued at future` (`PGRST303`) retry | `src/utils/postgrest-retry.ts`. Not a Google secret. Upgrade PostgREST to 14.18+ if the retry is not enough (BUG-022). |
+| `JWT issued at future` (`PGRST303`) retry | `supabase/functions/_shared/postgrest-retry.ts`, used by the SPA and by `createAdminClient` / `createUserClient`. Not a Google secret. Upgrade PostgREST to 14.18+ if the retries still fail (BUG-022). |
 | Scheduler endpoint auth (fail-closed) | `supabase/functions/_shared/scheduler-auth.ts` |
 | Multi-cache invalidation helper | `src/utils/query-keys.ts` → `invalidateAll` |
 | Daily-run provisioning decisions (tested) | `src/utils/daily-automation.ts` + `daily-automation_test.ts` |

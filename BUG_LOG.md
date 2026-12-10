@@ -1299,6 +1299,6 @@ page that already has a session continues into the app. Contract: `docs/features
 - `src/utils/postgrest-retry.ts` (+ `postgrest-retry_test.ts`)
 - `src/lib/supabase.ts`
 
-**Fix:** The browser Supabase client retries one `PGRST303` response. That covers the "first request fails, the next one works" case. It does not repair a project whose PostgREST clock is wrong on every request. That needs Dashboard → Project Settings → Infrastructure, PostgREST 14.18 or newer, or a project restart.
+**Fix:** The browser client and the Edge Function admin/user clients retry a `PGRST303` response across 0.5s, 1s, 2s, and 4s. A single 100ms retry was already deployed and the 401 still reached the UI; measured cases on hosted projects often clear after 1–2 seconds and sometimes take longer. If every attempt still fails, Dashboard → Project Settings → Infrastructure, PostgREST 14.18 or newer, or a project restart. An `sb_secret_` service-role key is minted into a fresh JWT by the gateway on each call, so the same rejection hits Edge Functions. The legacy `service_role` JWT (Settings → API Keys → Legacy) has an old `iat` and does not trip this check.
 
 **Validation:** `postgrest-retry_test.ts`.
