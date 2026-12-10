@@ -320,6 +320,7 @@ Open **Workflow Studio** to inspect or edit the built-in graph. The source defin
 
 | Issue | Fix |
 |-------|-----|
+| `JWT issued at future` / `PGRST303` right after sign-in | Not the Google client secret and not fixed by deleting the auth user or redeploying Render. PostgREST's clock check rejected a valid JWT. The app retries that request once. If it continues, upgrade the project so PostgREST is 14.18 or newer (Dashboard → Project Settings → Infrastructure), or restart the project. |
 | `schema "cron" does not exist` | Enable `pg_cron` extension in Dashboard |
 | Workflow run fails immediately | Check Edge Function logs; verify secrets are set |
 | Google Docs node fails | Connect Google in Integrations; set resume Doc ID in Settings |
