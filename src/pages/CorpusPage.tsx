@@ -18,10 +18,10 @@ import { FileDropzone } from '@/components/ui/file-dropzone';
 import { ResumeEditor } from '@/components/resumes/ResumeEditor';
 import { services } from '@/services';
 import { timeAgo } from '@/utils';
-import { corpusGroup } from '@/utils/resume-classification';
+import { corpusGroup, hasUsableMasterResume } from '@/utils/resume-classification';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ErrorState } from '@/components/shared/ErrorState';
-import { parseGoogleDocFileId } from '@/utils/google';
+import { googleDocResumeFileId, parseGoogleDocFileId } from '@/utils/google';
 import { toast } from 'sonner';
 import type { Resume } from '@/types';
 
@@ -44,6 +44,12 @@ export function CorpusPage() {
     queryKey: ['resumes', 'corpus'],
     queryFn: () => services.resume.list({ kind: 'corpus' }),
   });
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => services.settings.get(),
+  });
+  const storedResumeId = googleDocResumeFileId(settings);
+  const [syncingSaved, setSyncingSaved] = useState(false);
   const [selected, setSelected] = useState<Resume | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<'all' | { ids: string[]; label: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -55,6 +61,23 @@ export function CorpusPage() {
     other: (resumes || []).filter((r) => corpusGroup(r) === 'other'),
   };
   const hasMaster = grouped.master.length > 0;
+  const needsSavedSync = !isLoading && !resumesError && !hasUsableMasterResume(resumes || []) && Boolean(storedResumeId);
+
+  const syncSavedDoc = async () => {
+    if (!storedResumeId) return;
+    setSyncingSaved(true);
+    try {
+      await services.resume.syncGoogleDocCorpus({ fileId: storedResumeId });
+      await qc.invalidateQueries({ queryKey: ['resumes'] });
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      await qc.invalidateQueries({ queryKey: ['knowledge-collections'] });
+      toast.success('Saved Google Doc synced');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Google Doc sync failed');
+    } finally {
+      setSyncingSaved(false);
+    }
+  };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
@@ -113,6 +136,23 @@ export function CorpusPage() {
         </CardContent>
       </Card>
 
+      {needsSavedSync && (resumes?.length ?? 0) > 0 && (
+        <Card className="border-primary/20">
+          <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Google Doc already saved</p>
+              <p className="text-xs text-muted-foreground">
+                Your master resume ID is in Settings. Sync it instead of pasting the ID again.
+              </p>
+            </div>
+            <Button onClick={() => void syncSavedDoc()} disabled={syncingSaved} className="shrink-0 gap-2">
+              {syncingSaved ? <InlineLoader /> : null}
+              Sync saved Google Doc
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {isLoading ? (
         <SkeletonCard count={6} columns={3} />
       ) : resumesError ? (
@@ -122,12 +162,26 @@ export function CorpusPage() {
           <CardContent>
             <EmptyState
               icon={BookOpen}
-              title="Add your master resume"
-              description="Sync a Google Doc, upload a PDF/DOCX/MD file, or paste resume text. Role-specific resumes are optional."
+              title={storedResumeId ? 'Master resume is already saved' : 'Add your master resume'}
+              description={storedResumeId
+                ? 'Your Google Doc ID is in Settings. Sync it to load the resume. You do not need to paste the ID again.'
+                : 'Sync a Google Doc, upload a PDF/DOCX/MD file, or paste resume text. Role-specific resumes are optional.'}
               action={
-                <Button onClick={() => setAddOpen('master')} className="gap-2">
-                  <Plus className="h-4 w-4" /> Add master resume
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {storedResumeId && (
+                    <Button onClick={() => void syncSavedDoc()} disabled={syncingSaved} className="gap-2">
+                      {syncingSaved ? <InlineLoader /> : null}
+                      Sync saved Google Doc
+                    </Button>
+                  )}
+                  <Button
+                    variant={storedResumeId ? 'outline' : 'default'}
+                    onClick={() => setAddOpen('master')}
+                    className="gap-2"
+                  >
+                    <Plus className="h-4 w-4" /> {storedResumeId ? 'Upload or paste instead' : 'Add master resume'}
+                  </Button>
+                </div>
               }
             />
           </CardContent>
@@ -190,6 +244,7 @@ export function CorpusPage() {
 
       <AddCorpusDialog
         kind={addOpen}
+        initialDocId={storedResumeId}
         onClose={() => setAddOpen(null)}
         onSaved={async () => {
           await qc.invalidateQueries({ queryKey: ['resumes'] });
@@ -235,10 +290,12 @@ export function CorpusPage() {
 
 function AddCorpusDialog({
   kind,
+  initialDocId,
   onClose,
   onSaved,
 }: {
   kind: 'master' | 'role_specific' | null;
+  initialDocId: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -250,11 +307,11 @@ function AddCorpusDialog({
 
   useEffect(() => {
     setRoleName('');
-    setGoogleDocId('');
+    setGoogleDocId(kind === 'master' ? initialDocId : '');
     setPasted('');
     setSaving(false);
     setUploadError('');
-  }, [kind]);
+  }, [kind, initialDocId]);
 
   const save = async (content: string, source: 'google_doc' | 'upload' | 'paste') => {
     if (!kind) return;

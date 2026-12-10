@@ -69,7 +69,7 @@ resume-actions { action: 'sync_drive' }
 - OAuth credentials stored in `integrations` table (encrypted `credentials` column).
 - Access tokens refreshed via `google-access-token` Edge Function.
 - Drive file IDs stored on resume records (`drive_file_id` column).
-- `RequireGoogleDocGate` prompts user to connect Drive when needed.
+- `RequireGoogleDocGate` asks for a master resume only when settings have no Google Doc id and the corpus has no usable master. A saved `jobSearch.resumeFileId` is reused on login; the user is not asked to paste it again.
 
 ## External Dependencies
 
@@ -88,5 +88,5 @@ resume-actions { action: 'sync_drive' }
 
 - Credentials are NEVER exposed to the frontend (security invoker RPC pattern)
 - Token refresh is handled server-side only
-- `RequireGoogleDocGate` checks integration status on app load
+- `RequireGoogleDocGate` checks the corpus and `settings.jobSearch.resumeFileId` on app load. It does not check whether Google is connected.
 - The `connected=google` query, and a bare `error` with no `error_code`, trigger `OAuthReturnRedirect` in `App.tsx`. Do not treat every `error` query as Drive — Supabase Auth failures include `error_code` and belong on `/auth` (`classifyOAuthReturn`).

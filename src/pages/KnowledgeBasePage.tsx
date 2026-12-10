@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen, Search, FileText, Database,
@@ -14,7 +14,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { services } from '@/services';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { parseGoogleDocFileId } from '@/utils/google';
+import { googleDocResumeFileId, parseGoogleDocFileId } from '@/utils/google';
 import { useToast } from '@/hooks/use-toast';
 
 export function KnowledgeBasePage() {
@@ -25,6 +25,16 @@ export function KnowledgeBasePage() {
   const [collection, setCollection] = useState('all');
   const [googleDocId, setGoogleDocId] = useState('');
   const { toast } = useToast();
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => services.settings.get(),
+  });
+  const storedResumeId = googleDocResumeFileId(settings);
+
+  useEffect(() => {
+    if (!storedResumeId) return;
+    setGoogleDocId((current) => current || storedResumeId);
+  }, [storedResumeId]);
 
   const { data: collections, refetch: refetchCollections } = useQuery({
     queryKey: ['knowledge-collections'],
@@ -169,7 +179,9 @@ export function KnowledgeBasePage() {
                     onChange={(e) => setGoogleDocId(e.target.value)}
                   />
                   <p className="text-2xs text-muted-foreground">
-                    Find this in your Google Doc URL: docs.google.com/document/d/<strong>THIS_PART</strong>/edit
+                    {storedResumeId
+                      ? 'Filled from the Google Doc ID already saved in Settings.'
+                      : <>Find this in your Google Doc URL: docs.google.com/document/d/<strong>THIS_PART</strong>/edit</>}
                   </p>
                 </div>
                 <Button

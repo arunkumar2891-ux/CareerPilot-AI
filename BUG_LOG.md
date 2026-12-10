@@ -1255,3 +1255,31 @@ page that already has a session continues into the app. Contract: `docs/features
 **Fix:** Not in application code. In Google Cloud → Credentials, open that client, copy the current client secret into Supabase → Authentication → Providers → Google, and keep redirect URI `https://qcywswnrknzwovvaixjl.supabase.co/auth/v1/callback`. The app now keeps a session when the profiles row cannot be read, and only `SIGNED_OUT` clears it, so a successful exchange is not bounced back to the login page. Steps and the two credential stores: `DEPLOY.md` and `docs/features/authentication.md`.
 
 **Validation:** `auth-session_test.ts`. Clicking an ID-token button on the production origin opened Google's "Access blocked: no registered origin" page. The redirect button still reaches the account picker.
+
+---
+
+## BUG-021 — Login asks for the master resume id that settings already has
+
+**Status:** Fixed
+**Feature:** Settings / master resume
+
+**Symptom:** After login the app asked for the master resume Google Doc id again, even though the settings row already had that id and the Drive folder id.
+
+**Root Cause:** `RequireGoogleDocGate` treated "no usable corpus row" as "no resume id" and blocked the app. It never read `settings.jobSearch.resumeFileId`. The corpus and knowledge-base fields also started empty, so the saved id was not offered back. Login seeding could also replace the whole `jobSearch` object, and a failed settings read used to look like an empty row (`get()` swallowed the error and returned `{}`).
+
+**Files:**
+- `src/utils/google.ts` (+ `google_test.ts`)
+- `src/utils/master-resume-prompt.ts` (+ `master-resume-prompt_test.ts`)
+- `src/utils/job-search-settings.ts` (+ `job-search-settings_test.ts`)
+- `src/components/RequireGoogleDocGate.tsx`
+- `src/services/index.ts`
+- `src/pages/SettingsPage.tsx`
+- `src/pages/CorpusPage.tsx`
+- `src/pages/KnowledgeBasePage.tsx`
+
+**Fix:**
+1. A saved resume id (including a Doc or Drive link, a stringified settings blob, or an older key such as `googleDocId` / `driveLinkId`) counts as already entered. The login gate stays closed.
+2. Login syncs that saved Doc into the corpus when the master resume row is missing, and the corpus and knowledge-base fields are filled from settings.
+3. The login seed copies `resumeFileId` and `driveFolderId` into any `jobSearch` rewrite. A failed settings read no longer becomes `{}`, so it cannot overwrite the saved ids.
+
+**Validation:** `google_test.ts`, `master-resume-prompt_test.ts`, `job-search-settings_test.ts` (Node shim).
