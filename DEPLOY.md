@@ -275,8 +275,8 @@ After signing up or logging in, the app **automatically provisions**:
 
 No import or manual setup is required. Then:
 
-1. **Corpus** — add a master resume via Google Doc, PDF/DOCX/MD upload, or paste. Role-specific resumes are optional.
-2. **Settings → Job Search** — set search query, location, optional Google Doc resume ID, notification email
+1. **Corpus** — add a master resume via Google Doc, PDF/DOCX/MD upload, or paste. Role-specific resumes are optional. A Google Doc id already stored in settings is synced on login; the app does not ask for that id again.
+2. **Settings → Job Search** — set search query, location, Google Doc resume ID, Drive folder, and notification email. The resume id and Drive folder id are loaded from `settings.data.jobSearch` (`resumeFileId`, `driveFolderId`). Leave them as saved.
 3. **Integrations** — connect Google; verify Apify (uses `APIFY_TOKEN` secret if not stored per-user)
 4. **Jobs → Run Search** — run the pipeline immediately
 5. **Executions** — watch per-node progress

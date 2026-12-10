@@ -69,7 +69,9 @@ For deeper feature context, see `docs/features/*.md`.
   format) and `_shared/ai/validate-resume.ts` → `REQUIRED_HEADERS` (order, caps, grounding).
   Change both together — see `AGENTS.md` → Resume Contract Guardrails.
 - **Services:** `src/services/index.ts` → `ResumeService` (corpus-related methods)
-- **Gate:** `src/components/RequireGoogleDocGate.tsx`
+- **Gate:** `src/components/RequireGoogleDocGate.tsx`. Asks for a Google Doc id only when
+  `shouldAskForMasterResumeId` (`src/utils/master-resume-prompt.ts`) says so: no usable corpus
+  master and no id in settings. A saved id is synced on login by `BootstrapService.ensure`.
 
 ---
 
@@ -227,7 +229,7 @@ before changing any of it — several of these files encode fixes for specific b
 - **Services:** `src/services/index.ts` → `IntegrationService`
 - **Backend:** `supabase/functions/google-oauth-start/`, `google-oauth-callback/`, `google-access-token/`
 - **Shared:** `supabase/functions/_shared/google-drive.ts`, `google-doc-sync.ts`, `credentials.ts`
-- **Utils:** `src/utils/google.ts`
+- **Utils:** `src/utils/google.ts` (`normalizeUserSettings`, `googleDocResumeFileId`, `googleDriveFolderId`)
 - **Return to the app:** `/?connected=google` or `/?error=<message>` with no `error_code`. `src/utils/auth-return.ts` routes those to `/integrations`. An `error_code` on the same URL is a sign-in failure, not a Drive failure.
 
 ---
@@ -241,7 +243,11 @@ before changing any of it — several of these files encode fixes for specific b
 - **Deep links:** the active tab is the `?tab=` search param (`profile` clears it). Both the
   `TabsList` and the overflow menu go through one `setSettingsTab` so links keep working.
 - **Services:** `src/services/index.ts` → `SettingsService`, `UserService`
-- **DB:** `supabase/migrations/001_workflow_engine.sql` (settings RPC)
+- **Master resume id:** `settings.data.jobSearch.resumeFileId`. Drive folder: `jobSearch.driveFolderId`.
+  Login seed is `loginJobSearchUpdate` (`src/utils/job-search-settings.ts`). `SettingsService.get`
+  throws on RPC failure so a failed read is not seeded as an empty row.
+- **DB:** `supabase/migrations/001_workflow_engine.sql` (`get_user_settings` / `upsert_user_settings`).
+  The upsert replaces the whole `jobSearch` object.
 
 ---
 

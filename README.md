@@ -101,7 +101,7 @@ Moving a job is never blocked, but moving one to *Resume Ready* or *Applied* wit
 
 ## Job-search pipeline
 
-On first authenticated load, `BootstrapService` provisions default settings, the workflow, and a daily automation. Add a master resume on the Corpus page (Google Doc, upload, or paste) before tailoring.
+On first authenticated load, `BootstrapService` provisions default settings, the workflow, and a daily automation. Add a master resume on the Corpus page (Google Doc, upload, or paste) before tailoring. If Settings already has a Google Doc resume id, login syncs that doc and does not ask for the id again.
 
 A job search does **not** loop over roles inside one run. Each search target — a role, plus an optional India-wide remote variant — becomes **its own workflow run**, executed strictly one at a time, and each sends its own summary email. Roles are capped at 5 in Settings, so a day can produce up to 10 runs and 10 emails. Sequencing lives in `workflow_run_batches`; a partial unique index on `(batch_id, batch_index)` makes double-spawning a target impossible.
 
@@ -313,7 +313,7 @@ The repository also includes a GitHub Actions workflow that deploys Edge Functio
 1. Sign up or sign in. The bootstrap service creates the default workflow, daily automation, and starter settings.
 2. In **Settings**, add your profile/contact data and configure the search query, location, posted-within window, maximum jobs, and notification email.
 3. Connect Google in **Integrations** if you want to pull a master Google Doc or send generated PDFs to Drive.
-4. On **Corpus**, add your master resume (Google Doc, PDF/DOCX/MD upload, or paste). Optional role-specific resumes are matched to jobs by title.
+4. On **Corpus**, add your master resume (Google Doc, PDF/DOCX/MD upload, or paste). If **Settings → Job Search** already has a Google Doc resume id, login syncs it — do not paste the id again. The Corpus page prefills that id and offers **Sync saved Google Doc** when the corpus row is still missing. Optional role-specific resumes are matched to jobs by title.
 5. Use **Job Discovery → Run Search** to test the pipeline, then follow progress in **Execution History**.
 6. Open a resume, select **Score ATS**, and use **Discuss in Copilot** to work through its saved review.
 

@@ -217,6 +217,29 @@ Those fixes are easy to undo by accident, so:
  or email volume is opt-in; migrate existing users with an explicit backfill rather than by
  leaving the default on.
 
+## Master Resume Id Guardrails
+
+The Google Doc id and the Drive folder id live in `settings.data` under `jobSearch.resumeFileId`
+and `jobSearch.driveFolderId`. Login must reuse them. BUG-021.
+
+- **Do not ask for the id again when settings already have one.** `shouldAskForMasterResumeId`
+  (`src/utils/master-resume-prompt.ts`) is the only decision. It asks only when the corpus has
+  no usable master **and** settings have no resume id. A failed settings or corpus fetch is not
+  "missing". `/settings`, `/setup`, and `/corpus` stay exempt so the user can fix the resume
+  there. `RequireGoogleDocGate` must keep calling that function.
+- **Read the id through `normalizeUserSettings` / `googleDocResumeFileId`.** A Doc or Drive
+  link, a stringified settings blob, a `{ data: { jobSearch } }` wrapper, and the older keys
+  `googleDocId` and `driveLinkId` are the same saved id. Reading only `jobSearch.resumeFileId`
+  on the raw RPC payload misses them and shows an empty field.
+- **`SettingsService.get()` throws when the RPC fails.** It must not return `{}`. Login seeding
+  treats `{}` as a new account and would write empty ids over the real row.
+- **Any login write of `jobSearch` copies both ids.** `upsert_user_settings` replaces the whole
+  `jobSearch` object (`jsonb ||` is shallow). `loginJobSearchUpdate` is the tested seed. Do not
+  inline a new `jobSearch` object that drops `resumeFileId` or `driveFolderId`.
+- **A saved id with no corpus row is synced, not re-typed.** `BootstrapService.ensure` calls
+  `restoreMasterResume`, which runs `syncGoogleDocCorpus` once. Corpus and Knowledge Base
+  prefill from that same id.
+
 ## Frontend UI & Motion Guardrails
 
 The UI was hardened in a four-phase pass (see `BUG_LOG.md` → BUG-006/BUG-007 and the
@@ -461,6 +484,9 @@ inside its atomic claim, so nothing else needs to know about the toggle.
 | Scheduler endpoint auth (fail-closed) | `supabase/functions/_shared/scheduler-auth.ts` |
 | Multi-cache invalidation helper | `src/utils/query-keys.ts` → `invalidateAll` |
 | Daily-run provisioning decisions (tested) | `src/utils/daily-automation.ts` + `daily-automation_test.ts` |
+| Saved Google Doc id and Drive folder id | `src/utils/google.ts` → `normalizeUserSettings`, `googleDocResumeFileId`, `googleDriveFolderId` |
+| Login prompt for a missing master resume | `src/utils/master-resume-prompt.ts` → `shouldAskForMasterResumeId` |
+| Login `jobSearch` seed (keeps resume and Drive ids) | `src/utils/job-search-settings.ts` → `loginJobSearchUpdate` |
 | Encoding audit for scripted edits | `scripts/check-encoding.mjs` (`npm run check:encoding`) + `check-encoding_test.mjs`; repair via `scripts/fix-mojibake.mjs` |
 
 ## Bug-Fixing Workflow

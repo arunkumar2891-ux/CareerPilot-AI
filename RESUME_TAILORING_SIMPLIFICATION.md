@@ -83,7 +83,7 @@ The existing `is_corpus = true` flag stays. `corpus_type` distinguishes master v
 - Default `jobSearch` settings
 - Auto Google Doc sync if `resumeFileId` already set
 
-**New behavior:** If no master resume exists in DB, the app prompts the user to either sync a Google Doc or upload a resume file — no content is seeded from the repo.
+**New behavior:** No resume content is seeded from the repo. If settings already have `jobSearch.resumeFileId`, login syncs that Doc and does not ask for the id again. The prompt (Google Doc, upload, or paste) is only for an account with neither a usable corpus master nor a saved id. See `BUG_LOG.md` BUG-021.
 
 ---
 

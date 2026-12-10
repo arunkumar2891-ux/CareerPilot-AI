@@ -40,6 +40,8 @@ App.tsx useEffect
 
 `onAuthStateChange` runs profile reads in a `setTimeout(0)` so they do not hold the auth client's lock. A null session clears the user only when the event is `SIGNED_OUT` (`shouldClearAuthUser`). `INITIAL_SESSION` with no session is the logged-out startup state, not a sign-out.
 
+After the session is in place, `AppLayout` runs `BootstrapService.ensure()`. That provisions the pipeline and reuses a master-resume Google Doc id already stored in settings. It does not ask the user to paste the id again. See `docs/features/google-drive-integration.md` and `AGENTS.md` → Master Resume Id Guardrails.
+
 Protected routes use `<ProtectedRoute>` in `src/App.tsx`. `/auth` is public. A login page that already has a user navigates to `/`.
 
 ## Return URL
