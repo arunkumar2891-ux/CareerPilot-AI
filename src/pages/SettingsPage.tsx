@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -26,7 +26,7 @@ import { useUIStore, useAuthStore } from '@/store';
 import { services } from '@/services';
 import { supabase } from '@/lib/supabase';
 import { JOB_POSTED_WITHIN_OPTIONS, DEFAULT_JOB_POSTED_WITHIN } from '@/constants';
-import { parseGoogleDocFileId, parseGoogleDriveFolderId, googleDocResumeFileId } from '@/utils/google';
+import { parseGoogleDocFileId, parseGoogleDriveFolderId, googleDocResumeFileId, googleDriveFolderId } from '@/utils/google';
 import { normalizeJobSearchRoles, MAX_SEARCH_ROLES } from '@/utils/job-search-roles';
 import { invalidateAll } from '@/utils/query-keys';
 import { formatDateTime } from '@/utils';
@@ -86,7 +86,13 @@ export function SettingsPage() {
      so the user can tell which hidden section they are on. */
   const overflowActive = SETTINGS_TABS.slice(2).find((t) => t.value === settingsTab);
 
-  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => services.settings.get() });
+  const {
+    data: settings,
+    isPending: settingsPending,
+    isError: settingsFailed,
+    error: settingsError,
+    refetch: refetchSettings,
+  } = useQuery({ queryKey: ['settings'], queryFn: () => services.settings.get() });
 
   /* The daily run's on/off state lives on the automation row, not in settings,
      so it is fetched separately and applied immediately on change rather than
@@ -118,37 +124,36 @@ export function SettingsPage() {
     }
   };
 
-  useEffect(() => {
-    if (settings) {
-      const js = settings.jobSearch as Record<string, unknown> | undefined;
-      const notif = settings.notifications as Record<string, string> | undefined;
-      const roles = normalizeJobSearchRoles(js?.roles, js?.query);
-      if (roles.length) {
-        setJobRoles(roles);
-        setJobQuery(roles[0]);
-      }
-      if (js?.location) setJobLocation(String(js.location));
-      setAlsoSearchIndiaRemote(js?.alsoSearchIndiaRemote === true || js?.alsoSearchIndiaRemote === 'true');
-      if (js?.maxJobs) setMaxJobs(String(js.maxJobs));
-      if (js?.minMatchScore !== undefined && js?.minMatchScore !== null && js?.minMatchScore !== '') {
-        setMinMatchScore(String(js.minMatchScore));
-      } else setMinMatchScore('80');
-      if (js?.postedWithin) setPostedWithin(String(js.postedWithin));
-      else setPostedWithin(DEFAULT_JOB_POSTED_WITHIN);
-      if (js?.resumeFileId) setResumeFileId(String(js.resumeFileId));
-      else setResumeFileId('');
-      setDriveFolderId(js?.driveFolderId ? String(js.driveFolderId) : '');
-      setPdfTemplate(js?.pdfTemplate ? String(js.pdfTemplate) : 'classic');
-      if (notif?.email) setNotifyEmail(notif.email);
-      const contact = settings.contact as Record<string, string> | undefined;
-      if (contact?.phone) setPhone(contact.phone);
-      if (contact?.location) setLocation(contact.location);
-      if (contact?.linkedin) setLinkedin(contact.linkedin);
-      if (contact?.github) setGithub(contact.github);
-      if (contact?.startDate) setStartDate(contact.startDate);
-      if (contact?.education) setEducation(contact.education);
+  const [appliedSettings, setAppliedSettings] = useState<Record<string, unknown> | null>(null);
+  if (settings && settings !== appliedSettings) {
+    setAppliedSettings(settings);
+    const js = settings.jobSearch as Record<string, unknown> | undefined;
+    const notif = settings.notifications as Record<string, string> | undefined;
+    const roles = normalizeJobSearchRoles(js?.roles, js?.query);
+    if (roles.length) {
+      setJobRoles(roles);
+      setJobQuery(roles[0]);
     }
-  }, [settings]);
+    if (js?.location) setJobLocation(String(js.location));
+    setAlsoSearchIndiaRemote(js?.alsoSearchIndiaRemote === true || js?.alsoSearchIndiaRemote === 'true');
+    if (js?.maxJobs) setMaxJobs(String(js.maxJobs));
+    if (js?.minMatchScore !== undefined && js?.minMatchScore !== null && js?.minMatchScore !== '') {
+      setMinMatchScore(String(js.minMatchScore));
+    } else setMinMatchScore('80');
+    if (js?.postedWithin) setPostedWithin(String(js.postedWithin));
+    else setPostedWithin(DEFAULT_JOB_POSTED_WITHIN);
+    setResumeFileId(googleDocResumeFileId(settings));
+    setDriveFolderId(googleDriveFolderId(settings));
+    setPdfTemplate(js?.pdfTemplate ? String(js.pdfTemplate) : 'classic');
+    if (notif?.email) setNotifyEmail(notif.email);
+    const contact = settings.contact as Record<string, string> | undefined;
+    if (contact?.phone) setPhone(contact.phone);
+    if (contact?.location) setLocation(contact.location);
+    if (contact?.linkedin) setLinkedin(contact.linkedin);
+    if (contact?.github) setGithub(contact.github);
+    if (contact?.startDate) setStartDate(contact.startDate);
+    if (contact?.education) setEducation(contact.education);
+  }
 
   const saveProfile = async () => {
     await services.user.updateProfile({ fullName: name, title });
@@ -255,6 +260,15 @@ export function SettingsPage() {
     <div className="space-y-4 p-4 sm:space-y-6 sm:p-6">
       <PageHeader title="Settings" description="Manage your account, preferences, and configuration" />
 
+      {settingsPending ? (
+        <p className="text-sm text-muted-foreground">Loading your saved settings…</p>
+      ) : settingsFailed ? (
+        <ErrorState
+          title="Could not load your settings"
+          error={settingsError}
+          onRetry={() => void refetchSettings()}
+        />
+      ) : (
       <FadeIn>
       <Tabs
         value={settingsTab}
@@ -676,6 +690,7 @@ export function SettingsPage() {
         </TabsContent>
       </Tabs>
       </FadeIn>
+      )}
     </div>
   );
 }

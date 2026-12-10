@@ -27,12 +27,18 @@ IntegrationsPage → "Connect Google Drive"
 
 ### Google Doc Import
 ```
-CorpusPage → import from Google Doc URL
-  → services.resume.importGoogleDoc()
-    → supabase.functions.invoke('resume-actions', { action: 'import_google_doc' })
-      → google-doc-sync.ts → reads doc content via Drive API
-        → stores as corpus resume
+CorpusPage, Knowledge Base, or Settings → save / sync
+  → services.resume.syncGoogleDocCorpus({ fileId })
+    → ai-chat mode sync_google_doc_chunks
+      → google-doc-sync.ts → reads the Doc via Drive API
+        → writes the master corpus resume and career evidence chunks
+        → stores the id on settings.jobSearch.resumeFileId
 ```
+
+On login, `BootstrapService.ensure` reads that saved id. When the corpus has no usable
+master resume, it calls `syncGoogleDocCorpus` with the stored id. The user is not prompted
+to paste the id again. Corpus and Knowledge Base prefill the field from settings. The Drive
+folder id (`jobSearch.driveFolderId`) is separate and is kept across the same login seed.
 
 ### PDF Sync to Drive
 ```
@@ -61,15 +67,17 @@ resume-actions { action: 'sync_drive' }
 - `supabase/functions/_shared/google-doc-sync.ts` — Google Docs content extraction
 - `supabase/functions/_shared/credentials.ts` — OAuth token storage/retrieval, `GoogleAuthError`
 - `supabase/functions/_shared/resume-drive.ts` — Resume-specific Drive operations
-- `src/utils/google.ts` — Frontend Google Doc URL parsing
-- `src/components/RequireGoogleDocGate.tsx` — UI gate for Google Doc connection
+- `src/utils/google.ts` — Doc and Drive link parsing; `normalizeUserSettings` reads the saved ids
+- `src/utils/master-resume-prompt.ts` — whether login should ask for a resume id
+- `src/utils/job-search-settings.ts` — login seed that keeps `resumeFileId` and `driveFolderId`
+- `src/components/RequireGoogleDocGate.tsx` — blocking dialog when neither settings nor the corpus has a master resume
 
 ## Data Flow
 
 - OAuth credentials stored in `integrations` table (encrypted `credentials` column).
 - Access tokens refreshed via `google-access-token` Edge Function.
-- Drive file IDs stored on resume records (`drive_file_id` column).
-- `RequireGoogleDocGate` prompts user to connect Drive when needed.
+- The master-resume Google Doc id and the PDF folder id are `settings.data.jobSearch.resumeFileId` and `driveFolderId`, not columns on `resumes`. Generated PDF file ids are `resumes.drive_file_id`.
+- `RequireGoogleDocGate` asks for a master resume only when settings have no Google Doc id and the corpus has no usable master. A saved `jobSearch.resumeFileId` is reused on login; the user is not asked to paste it again. `SettingsService.get()` throws if `get_user_settings` fails, so login does not seed empty ids over the saved row.
 
 ## External Dependencies
 
@@ -88,5 +96,5 @@ resume-actions { action: 'sync_drive' }
 
 - Credentials are NEVER exposed to the frontend (security invoker RPC pattern)
 - Token refresh is handled server-side only
-- `RequireGoogleDocGate` checks integration status on app load
+- `RequireGoogleDocGate` checks the corpus and `settings.jobSearch.resumeFileId` on app load. It does not check whether Google is connected.
 - The `connected=google` query, and a bare `error` with no `error_code`, trigger `OAuthReturnRedirect` in `App.tsx`. Do not treat every `error` query as Drive — Supabase Auth failures include `error_code` and belong on `/auth` (`classifyOAuthReturn`).

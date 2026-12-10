@@ -115,6 +115,10 @@ shared prefix, the per-job branch, and the fan-in.
 - **Failure ≠ emptiness:** a failed query renders `ErrorState`, never `EmptyState`. Every data
   region branches `isLoading → error → empty → content`. See `AGENTS.md` → Frontend UI &
   Motion Guardrails and `BUG_LOG.md` BUG-006.
+- **A saved master-resume id is not a blank form.** `jobSearch.resumeFileId` and
+  `jobSearch.driveFolderId` in `settings.data` survive login. The gate asks for an id only when
+  both the corpus and settings lack one (`shouldAskForMasterResumeId`). See `AGENTS.md` →
+  Master Resume Id Guardrails and `BUG_LOG.md` BUG-021.
 
 ## Do Not Modify
 

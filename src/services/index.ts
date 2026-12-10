@@ -32,7 +32,8 @@ import {
   type StoredResumeAttach,
   type StoredResumeCreate,
 } from '@/utils/job-resume';
-import { parseGoogleDocFileId } from '@/utils/google';
+import { googleDocResumeFileId, normalizeUserSettings, parseGoogleDocFileId } from '@/utils/google';
+import { loginJobSearchUpdate } from '@/utils/job-search-settings';
 import {
   assertResumeUploadFile,
   sanitizeAttachmentLabel,
@@ -2546,8 +2547,8 @@ export class ChatService {
 export class SettingsService {
   async get(): Promise<Record<string, unknown>> {
     const { data, error } = await supabase.rpc('get_user_settings');
-    if (error) return {};
-    return (data as Record<string, unknown>) || {};
+    if (error) throw error;
+    return normalizeUserSettings(data);
   }
   async update(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
     const { data, error } = await supabase.rpc('upsert_user_settings', { p_data: patch });
@@ -2653,6 +2654,7 @@ export class UserService {
 export class BootstrapService {
   private workflow = new WorkflowService();
   private settings = new SettingsService();
+  private masterRestore: Promise<void> | null = null;
 
   /** Provision built-in job search workflow, automation, corpus, and default settings. */
   async ensure(): Promise<void> {
@@ -2667,60 +2669,38 @@ export class BootstrapService {
       // Repair is best-effort on login; user can run manually from Job Discovery.
     }
 
-    const settings = await this.settings.get();
-    const jobSearch = (settings.jobSearch as Record<string, unknown> | undefined) || {};
-    const query = String(jobSearch.query || '').trim();
-    const roles = Array.isArray(jobSearch.roles)
-      ? (jobSearch.roles as unknown[]).map((role) => String(role).trim()).filter(Boolean)
-      : [];
-    if (!query) {
-      // Brand-new account. These are seeds for someone with no settings yet, so
-      // they must be neutral: the query used to default to 'Integration
-      // Architect' (the original user's own role) and the India-remote fan-out
-      // defaulted on, which doubled a new user's runs, AI spend, and summary
-      // emails regardless of where they live. 'Software Engineer' matches the
-      // backend's own fallback in `parseJobSearchRoles`.
-      await this.settings.update({
-        jobSearch: {
-          ...jobSearch,
-          query: 'Software Engineer',
-          roles: ['Software Engineer'],
-          location: String(jobSearch.location || 'United States'),
-          alsoSearchIndiaRemote: jobSearch.alsoSearchIndiaRemote === true
-            || jobSearch.alsoSearchIndiaRemote === 'true',
-          maxJobs: String(jobSearch.maxJobs || '5'),
-          minMatchScore: String(jobSearch.minMatchScore ?? '80'),
-          postedWithin: String(jobSearch.postedWithin || '1d'),
-          resumeFileId: String(jobSearch.resumeFileId ?? ''),
-          driveFolderId: String(jobSearch.driveFolderId ?? ''),
-          pdfTemplate: String(jobSearch.pdfTemplate ?? 'classic'),
-        },
-        notifications: { email: user.email ?? '' },
-        userEmail: user.email ?? '',
-      });
-    } else {
-      const patch: Record<string, unknown> = {};
-      if (!roles.length) {
-        patch.query = query;
-        patch.roles = [query];
-      }
-      // Migration guard, not a default. This branch only runs for an account
-      // that already has a query — i.e. one that predates India-remote becoming
-      // opt-in — so persisting `true` preserves the behaviour those users
-      // already see. New accounts take the `!query` branch above and get `false`.
-      if (jobSearch.alsoSearchIndiaRemote === undefined) {
-        patch.alsoSearchIndiaRemote = true;
-      }
-      if (Object.keys(patch).length) {
-        await this.settings.update({
-          jobSearch: {
-            ...jobSearch,
-            ...patch,
-          },
-        });
-      }
+    let settings: Record<string, unknown>;
+    try {
+      settings = await this.settings.get();
+    } catch {
+      // A failed read must not seed empty resume and drive ids over the saved row.
+      return;
     }
 
+    const patch = loginJobSearchUpdate(settings, user.email ?? '');
+    if (patch) await this.settings.update(patch);
+    await this.restoreMasterResume(settings);
+  }
+
+  /**
+   * The Google Doc id in settings is the master resume. When the corpus row is
+   * missing, sync that id instead of asking the user to paste it again.
+   */
+  private restoreMasterResume(settings: Record<string, unknown>): Promise<void> {
+    const fileId = parseGoogleDocFileId(googleDocResumeFileId(settings));
+    if (!fileId) return Promise.resolve();
+    if (!this.masterRestore) {
+      const resume = new ResumeService();
+      this.masterRestore = (async () => {
+        if (await resume.hasMasterResume()) return;
+        await resume.syncGoogleDocCorpus({ fileId });
+      })().finally(() => {
+        this.masterRestore = null;
+      });
+    }
+    return this.masterRestore.catch(() => {
+      // The id stays in settings. Corpus can retry the sync without a new id.
+    });
   }
 }
 

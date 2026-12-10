@@ -11,21 +11,31 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { services } from '@/services';
+import { hasGoogleDocResumeId } from '@/utils/google';
+import { shouldAskForMasterResumeId } from '@/utils/master-resume-prompt';
 import { hasUsableMasterResume } from '@/utils/resume-classification';
-
-const EXEMPT_PREFIXES = ['/settings', '/setup', '/corpus'];
 
 export function RequireGoogleDocGate() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { data: resumes, isFetched } = useQuery({
+  const { data: resumes, isFetched: resumesFetched, isError: resumesFailed } = useQuery({
     queryKey: ['resumes', 'corpus'],
     queryFn: () => services.resume.list({ kind: 'corpus' }),
   });
+  const { data: settings, isFetched: settingsFetched, isError: settingsFailed } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => services.settings.get(),
+  });
 
-  const exempt = EXEMPT_PREFIXES.some((path) => location.pathname.startsWith(path));
-  const missing = isFetched && !hasUsableMasterResume(resumes || []);
-  const open = missing && !exempt;
+  const open = shouldAskForMasterResumeId({
+    pathname: location.pathname,
+    resumesFetched,
+    settingsFetched,
+    resumesFailed,
+    settingsFailed,
+    hasMasterResume: hasUsableMasterResume(resumes || []),
+    hasStoredResumeId: hasGoogleDocResumeId(settings),
+  });
 
   return (
     <Dialog open={open}>

@@ -35,11 +35,21 @@ services.resume.syncToDrive()
 
 ### Corpus Resume (Master/Role-specific)
 ```
-CorpusPage → import from Google Doc / upload / paste
-  → services.resume.importGoogleDoc / uploadCorpus
-    → supabase.functions.invoke('resume-actions')
-      → google-doc-sync.ts → resume-store.ts
+CorpusPage → Google Doc / upload / paste
+  → services.resume.syncGoogleDocCorpus / createCorpus
+    → ai-chat mode sync_google_doc_chunks, or a resumes insert
+      → google-doc-sync.ts stores the master resume
+
+Login, when settings.jobSearch.resumeFileId is set and the corpus has no usable master
+  → BootstrapService.restoreMasterResume
+    → syncGoogleDocCorpus with the saved id (the user is not asked to paste it again)
 ```
+
+`RequireGoogleDocGate` asks for a Google Doc id only when the corpus has no usable master
+and settings have no resume id (`shouldAskForMasterResumeId`). A failed settings or corpus
+fetch does not count as missing. The id and the Drive folder id are `jobSearch.resumeFileId`
+and `jobSearch.driveFolderId`. Links, a stringified settings blob, and the older keys
+`googleDocId` / `driveLinkId` resolve through `normalizeUserSettings`.
 
 ## Important Files
 
@@ -57,7 +67,10 @@ CorpusPage → import from Google Doc / upload / paste
 - `supabase/functions/_shared/career-corpus/prompt.ts` — `ATS_SYSTEM_PROMPT`, the output contract
 - `supabase/functions/_shared/ai/validate-resume.ts` — Section order, caps, grounding, human voice
 - `supabase/functions/_shared/resume-latex.ts` — ATS text → LaTeX for PDF rendering
-- `src/utils/resume-classification.ts` — Corpus vs. job resume classification
+- `src/utils/resume-classification.ts` — Corpus vs. job resume classification; `hasUsableMasterResume`
+- `src/utils/master-resume-prompt.ts` — `shouldAskForMasterResumeId`
+- `src/utils/google.ts` — `normalizeUserSettings`, `googleDocResumeFileId`, `googleDriveFolderId`
+- `src/utils/job-search-settings.ts` — `loginJobSearchUpdate` (keeps both ids when seeding)
 - `src/utils/upload-sanitize.ts` — Upload validation and sanitization
 
 ## Tailored Resume Output Contract
