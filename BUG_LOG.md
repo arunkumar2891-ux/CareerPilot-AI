@@ -1283,3 +1283,22 @@ page that already has a session continues into the app. Contract: `docs/features
 3. The login seed copies `resumeFileId` and `driveFolderId` into any `jobSearch` rewrite. A failed settings read no longer becomes `{}`, so it cannot overwrite the saved ids.
 
 **Validation:** `google_test.ts`, `master-resume-prompt_test.ts`, `job-search-settings_test.ts` (Node shim).
+
+---
+
+## BUG-022 — `JWT issued at future` after a successful sign-in
+
+**Status:** Mitigated in the app. The durable fix is a Supabase platform upgrade.
+**Feature:** Authentication / PostgREST
+
+**Symptom:** Sign-in succeeds, including after the auth user is deleted and created again, then API calls fail with `JWT issued at future` (`PGRST303`). New Google client credentials, updated Supabase secrets, a Render redeploy, and a functions redeploy do not change it.
+
+**Root Cause:** PostgREST rejects a valid Supabase Auth JWT because its cached clock is behind the token's `iat`. The failure is on `/rest/v1`, not in the Google OAuth exchange. Releases before PostgREST 14.18 do this on the first request of a connection; the same token then succeeds. See the Supabase troubleshooting note for `PGRST303`.
+
+**Files:**
+- `src/utils/postgrest-retry.ts` (+ `postgrest-retry_test.ts`)
+- `src/lib/supabase.ts`
+
+**Fix:** The browser Supabase client retries one `PGRST303` response. That covers the "first request fails, the next one works" case. It does not repair a project whose PostgREST clock is wrong on every request. That needs Dashboard → Project Settings → Infrastructure, PostgREST 14.18 or newer, or a project restart.
+
+**Validation:** `postgrest-retry_test.ts`.
