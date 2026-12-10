@@ -40,7 +40,10 @@ export function AuthPage() {
     else { toast.success(mode === 'signin' ? 'Welcome back!' : 'Account created!'); navigate('/'); }
   };
 
-  const handleOAuth = async () => { await signInWithOAuth('google'); };
+  const handleOAuth = async () => {
+    try { await signInWithOAuth('google'); }
+    catch (err) { setAuthError(err instanceof Error ? err.message : 'Google sign-in failed'); }
+  };
 
   const handleMagicLink = async () => {
     if (!email) { toast.error('Enter your email first'); return; }

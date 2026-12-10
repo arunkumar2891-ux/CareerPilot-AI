@@ -24,6 +24,7 @@ import { SettingsPage } from '@/pages/SettingsPage';
 import { AppLoader } from '@/components/motion';
 import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { classifyOAuthReturn } from '@/utils/auth-return';
+import { shouldClearAuthUser } from '@/utils/auth-session';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30000, refetchOnWindowFocus: false, retry: 1 } },
@@ -75,11 +76,17 @@ function App() {
       if (mounted) setInitializing(false);
     };
     init();
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      (async () => {
-        if (session?.user) { await refresh(); await loadNotifications(); }
-        else { setUser(null); }
-      })();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Profile queries take the auth lock. Run them after this callback returns.
+      setTimeout(() => {
+        if (!mounted) return;
+        if (session?.user) {
+          void refresh();
+          void loadNotifications();
+          return;
+        }
+        if (shouldClearAuthUser(event, false)) setUser(null);
+      }, 0);
     });
     return () => { mounted = false; subscription.unsubscribe(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

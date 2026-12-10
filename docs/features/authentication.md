@@ -16,7 +16,7 @@ AuthPage (sign-in/sign-up form)
   → useAuthStore (src/store/index.ts)
     → supabase.auth.signInWithPassword / signUp / signInWithOAuth / signInWithOtp
       → Supabase Auth
-        → on success: services.user.profile() → sets user in store
+        → on success: services.user.profile(), or the auth user if that row cannot be read
 ```
 
 Session restore on app load:
@@ -52,7 +52,8 @@ Protected routes via `<ProtectedRoute>` wrapper in `App.tsx`.
 
 - OAuth redirect may fail on static hosts without SPA rewrite rules (mitigated by `OAuthReturnRedirect` and `404.html` copy in build).
 - A failed Google sign-in comes back as `/?error=…&error_code=…&error_description=…`. That `error` key is shared with the Drive connect callback. Treating every `error` as Drive sends a signed-out user to `/integrations`, then `ProtectedRoute` drops them on `/auth` and discards the reason.
-- Session refresh may silently fail, leaving user in a stale auth state. `refresh()` still clears the user when the profile read throws, which also lands on `/auth`.
+- Google sign-in still uses the redirect code exchange. Supabase has not created a session since 2026-11-11. An ID-token button was tried and Google rejected it with `invalid_client` / `no registered origin` for both `http://127.0.0.1:5173` and `https://careerpilot-ai-6i93.onrender.com`. The OAuth client has the Supabase callback as a redirect URI and no Authorized JavaScript origins. Login comes back when the Google provider's client secret in Supabase matches that client, or when those origins are added.
+- If the `profiles` read fails after a session exists, the app still enters with the name and email from the auth user. An explicit `SIGNED_OUT` is what clears the user.
 
 ## Important Rules
 

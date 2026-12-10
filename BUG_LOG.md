@@ -1235,3 +1235,23 @@ successful implicit-grant hash is not redirected, so the session tokens can be r
 page that already has a session continues into the app.
 
 **Validation:** `auth-return_test.ts`. Browser: the reproduced `/?error=server_error&error_code=unexpected_failure&…` URL shows the message on the login form instead of a blank sign-in screen.
+
+---
+
+## BUG-020 — Google sign-in stopped creating a session after 11 Nov 2026
+
+**Status:** Open — needs the Google Cloud client secret (or JavaScript origins) updated outside this repo
+**Feature:** Authentication
+
+**Symptom:** Choosing a Google account returned to the login page. No new Supabase session has been created since 11 Nov 2026. The account picker still opens.
+
+**Root Cause:** The redirect flow reaches Google, then Supabase exchanges the code with the client secret stored on the Google provider. That exchange is what stopped succeeding. Signing in with an ID token was checked as a way around the secret: Google returns `401 invalid_client` / `no registered origin` for `https://careerpilot-ai-6i93.onrender.com` and for `http://127.0.0.1:5173`. Client `358190662911-omfekllnaukume72861nfp2hfhkf4ins` has the Supabase callback as a redirect URI and no Authorized JavaScript origins.
+
+**Files:**
+- `src/utils/auth-session.ts` (+ `auth-session_test.ts`)
+- `src/store/index.ts`
+- `src/App.tsx`
+
+**Fix:** Not in application code. In Google Cloud → Credentials, open that client, copy the current client secret into Supabase → Authentication → Providers → Google, and keep redirect URI `https://qcywswnrknzwovvaixjl.supabase.co/auth/v1/callback`. The app now keeps a session when the profiles row cannot be read, and only `SIGNED_OUT` clears it, so a successful exchange is not bounced back to the login page.
+
+**Validation:** `auth-session_test.ts`. Clicking an ID-token button on the production origin opened Google's "Access blocked: no registered origin" page. The redirect button still reaches the account picker.

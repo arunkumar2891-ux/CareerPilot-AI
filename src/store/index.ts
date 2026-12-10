@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { UserProfile, Notification } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { services } from '@/services';
+import { profileFromAuthUser } from '@/utils/auth-session';
 
 interface UIState {
   theme: 'light' | 'dark';
@@ -56,11 +57,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true });
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) { set({ loading: false }); return { error: error.message }; }
-    try {
-      const profile = await services.user.profile();
-      set({ user: profile, loading: false });
-    } catch { set({ loading: false }); }
-    return { error: null };
+    const profile = await adoptProfile(set);
+    return { error: profile ? null : 'Signed in, but your profile could not be loaded' };
   },
   signUp: async (email, password, fullName) => {
     set({ loading: true });
@@ -78,13 +76,28 @@ export const useAuthStore = create<AuthState>((set) => ({
     return { error: error?.message || null };
   },
   signOut: async () => { await supabase.auth.signOut(); set({ user: null }); },
-  refresh: async () => {
-    try { const profile = await services.user.profile(); set({ user: profile }); }
-    catch { set({ user: null }); }
-  },
+  refresh: async () => { await adoptProfile(set); },
   setInitializing: (initializing) => set({ initializing }),
   setUser: (user) => set({ user }),
 }));
+
+/** Enter the app with the profiles row, or with the auth user when that row cannot be read. */
+async function adoptProfile(set: (partial: Partial<AuthState>) => void): Promise<UserProfile | null> {
+  try {
+    const profile = await services.user.profile();
+    set({ user: profile, loading: false });
+    return profile;
+  } catch {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) {
+      set({ user: null, loading: false });
+      return null;
+    }
+    const profile = profileFromAuthUser(session.user);
+    set({ user: profile, loading: false });
+    return profile;
+  }
+}
 
 interface NotificationState {
   notifications: Notification[];
