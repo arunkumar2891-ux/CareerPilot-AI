@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Mail, Chrome, Sparkles, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { LogoLockup } from '@/components/brand/LogoLockup';
 import { FadeIn, InlineLoader, ScanLineBackground } from '@/components/motion';
 import { useAuthStore } from '@/store';
+import { classifyOAuthReturn } from '@/utils/auth-return';
 import { toast } from 'sonner';
 
 export function AuthPage() {
@@ -14,8 +15,21 @@ export function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const { signIn, signUp, signInWithOAuth, signInWithMagicLink, loading } = useAuthStore();
+  const [authError, setAuthError] = useState<string | null>(null);
+  const { user, initializing, signIn, signUp, signInWithOAuth, signInWithMagicLink, loading } = useAuthStore();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    const decision = classifyOAuthReturn(location.pathname, location.search, location.hash);
+    if (decision.kind !== 'auth-error') return;
+    setAuthError(decision.message);
+    if (location.search || location.hash) navigate('/auth', { replace: true });
+  }, [location.pathname, location.search, location.hash, navigate]);
+
+  useEffect(() => {
+    if (!initializing && user) navigate('/', { replace: true });
+  }, [initializing, user, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,7 +40,10 @@ export function AuthPage() {
     else { toast.success(mode === 'signin' ? 'Welcome back!' : 'Account created!'); navigate('/'); }
   };
 
-  const handleOAuth = async () => { await signInWithOAuth('google'); };
+  const handleOAuth = async () => {
+    try { await signInWithOAuth('google'); }
+    catch (err) { setAuthError(err instanceof Error ? err.message : 'Google sign-in failed'); }
+  };
 
   const handleMagicLink = async () => {
     if (!email) { toast.error('Enter your email first'); return; }
@@ -47,6 +64,12 @@ export function AuthPage() {
             </h1>
             <p className="mt-3 text-sm text-muted-foreground">Your autonomous AI job search copilot</p>
           </div>
+
+          {authError ? (
+            <p role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive break-words">
+              {authError}
+            </p>
+          ) : null}
 
           <div className="mb-6 flex rounded-lg bg-muted p-1">
             <button onClick={() => setMode('signin')} className={`flex-1 rounded-md py-1.5 text-sm font-medium transition-colors ${mode === 'signin' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>Sign In</button>

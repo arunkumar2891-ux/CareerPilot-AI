@@ -23,6 +23,8 @@ import { SetupPage } from '@/pages/SetupPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { AppLoader } from '@/components/motion';
 import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
+import { classifyOAuthReturn } from '@/utils/auth-return';
+import { shouldClearAuthUser } from '@/utils/auth-session';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30000, refetchOnWindowFocus: false, retry: 1 } },
@@ -31,10 +33,14 @@ const queryClient = new QueryClient({
 /** OAuth returns to `/` so static hosts without SPA rewrites still load index.html. */
 function OAuthReturnRedirect() {
   const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  const isOAuthReturn = params.get('connected') === 'google' || Boolean(params.get('error'));
-  if (isOAuthReturn && location.pathname !== '/integrations') {
-    return <Navigate to={`/integrations${location.search}`} replace />;
+  const decision = classifyOAuthReturn(location.pathname, location.search, location.hash);
+  // Drive connect returns to `/` on purpose (static hosts). Sign-in failures use the
+  // same `error` query, plus `error_code`, and must stay on the login page.
+  if (decision.kind === 'drive' && location.pathname !== '/integrations') {
+    return <Navigate to={`/integrations?${decision.search}`} replace />;
+  }
+  if (decision.kind === 'auth-error' && location.pathname !== '/auth') {
+    return <Navigate to={`/auth?${decision.search}`} replace />;
   }
   return null;
 }
@@ -70,11 +76,17 @@ function App() {
       if (mounted) setInitializing(false);
     };
     init();
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      (async () => {
-        if (session?.user) { await refresh(); await loadNotifications(); }
-        else { setUser(null); }
-      })();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Profile queries take the auth lock. Run them after this callback returns.
+      setTimeout(() => {
+        if (!mounted) return;
+        if (session?.user) {
+          void refresh();
+          void loadNotifications();
+          return;
+        }
+        if (shouldClearAuthUser(event, false)) setUser(null);
+      }, 0);
     });
     return () => { mounted = false; subscription.unsubscribe(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
