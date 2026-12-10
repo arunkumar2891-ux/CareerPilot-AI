@@ -42,7 +42,7 @@ Protected routes via `<ProtectedRoute>` wrapper in `App.tsx`.
 
 - Auth tokens managed by `supabase-js` (persisted in localStorage).
 - User profile fetched from `profiles` table after successful auth.
-- `OAuthReturnRedirect` handles OAuth callback redirect to `/integrations`.
+- `OAuthReturnRedirect` sends a Google Drive return (`connected=google`, or a bare `error`) to `/integrations`. A Supabase Auth failure (`error_code` / `error_description`, query or hash) stays on `/auth` and is shown there. A successful implicit grant hash is left untouched so the session can be read.
 
 ## External Dependencies
 
@@ -51,7 +51,8 @@ Protected routes via `<ProtectedRoute>` wrapper in `App.tsx`.
 ## Common Failure Points
 
 - OAuth redirect may fail on static hosts without SPA rewrite rules (mitigated by `OAuthReturnRedirect` and `404.html` copy in build).
-- Session refresh may silently fail, leaving user in a stale auth state.
+- A failed Google sign-in comes back as `/?error=…&error_code=…&error_description=…`. That `error` key is shared with the Drive connect callback. Treating every `error` as Drive sends a signed-out user to `/integrations`, then `ProtectedRoute` drops them on `/auth` and discards the reason.
+- Session refresh may silently fail, leaving user in a stale auth state. `refresh()` still clears the user when the profile read throws, which also lands on `/auth`.
 
 ## Important Rules
 

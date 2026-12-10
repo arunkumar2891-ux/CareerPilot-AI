@@ -1204,3 +1204,34 @@ the pipeline uploaded.
 no resume row plans one `Tailored:` resume, a linked row is not duplicated, and a linked row
 without a file gets the PDF attached. No edge deploy is required for this path — it runs in
 the browser against the job row the finished run already wrote.
+
+---
+
+## BUG-019 — Google sign-in returned to the login page and hid the error
+
+**Status:** Fixed
+**Feature:** Authentication
+
+**Symptom:** After choosing a Google account, the app loaded and showed the login page again,
+with no error.
+
+**Root Cause:** Supabase Auth sends a failed Google callback to the site root as
+`/?error=…&error_code=…&error_description=…`. `OAuthReturnRedirect` treated every `error`
+query as a Google Drive connect result and sent it to `/integrations`. That route is behind
+`ProtectedRoute`, so a signed-out user was immediately sent to `/auth` and the reason was
+dropped. Drive connect uses the same `error` key but does not set `error_code`. The deployed
+frontend and `main` had not changed since 2026-11-11; the Google account picker itself still
+opens. The provider failure (often a client-secret mismatch after the Google Cloud credential
+is edited) happens after the account is chosen.
+
+**Files:**
+- `src/utils/auth-return.ts` (+ `auth-return_test.ts`)
+- `src/App.tsx`
+- `src/pages/AuthPage.tsx`
+
+**Fix:** Auth failures stay on `/auth` and the `error_description` is shown on the form.
+Drive connect (`connected=google` or a bare `error`) still goes to `/integrations`. A
+successful implicit-grant hash is not redirected, so the session tokens can be read. A login
+page that already has a session continues into the app.
+
+**Validation:** `auth-return_test.ts`. Browser: the reproduced `/?error=server_error&error_code=unexpected_failure&…` URL shows the message on the login form instead of a blank sign-in screen.
