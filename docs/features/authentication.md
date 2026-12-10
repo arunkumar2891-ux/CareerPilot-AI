@@ -4,10 +4,14 @@
 
 User authentication and session management. Supports email/password, Google OAuth, and magic link sign-in via Supabase Auth.
 
+Google sign-in and Google Drive connect both come back to `/`. They are different flows and must stay separate. See `src/utils/auth-return.ts`.
+
 ## Entry Points
 
 - `/auth` route → `src/pages/AuthPage.tsx`
 - App initialization → `src/App.tsx` (session restore + auth state listener)
+- Return classification → `src/utils/auth-return.ts` (`classifyOAuthReturn`)
+- Session kept when `profiles` cannot be read → `src/utils/auth-session.ts`
 
 ## Flow
 
@@ -16,46 +20,84 @@ AuthPage (sign-in/sign-up form)
   → useAuthStore (src/store/index.ts)
     → supabase.auth.signInWithPassword / signUp / signInWithOAuth / signInWithOtp
       → Supabase Auth
-        → on success: services.user.profile(), or the auth user if that row cannot be read
+        → on success: services.user.profile()
+          → if that read throws and a session exists: profileFromAuthUser()
 ```
 
+Google sign-in does not pass `redirectTo`. The client default is the implicit flow (`flowType` is unset). Supabase sends the browser to Google, exchanges the code with the client secret stored on the Google provider, then redirects to the Site URL:
+
+- Success: `/#access_token=…&refresh_token=…` (hash). Leave this URL alone so `detectSessionInUrl` can read it.
+- Failure: `/?error=…&error_code=…&error_description=…` (query, sometimes the same fields in the hash).
+
 Session restore on app load:
+
 ```
 App.tsx useEffect
   → supabase.auth.getSession()
-    → useAuthStore.refresh() → services.user.profile()
+    → useAuthStore.refresh() → services.user.profile(), or the auth user
     → useNotificationStore.load()
 ```
 
-Protected routes via `<ProtectedRoute>` wrapper in `App.tsx`.
+`onAuthStateChange` runs profile reads in a `setTimeout(0)` so they do not hold the auth client's lock. A null session clears the user only when the event is `SIGNED_OUT` (`shouldClearAuthUser`). `INITIAL_SESSION` with no session is the logged-out startup state, not a sign-out.
+
+Protected routes use `<ProtectedRoute>` in `src/App.tsx`. `/auth` is public. A login page that already has a user navigates to `/`.
+
+## Return URL
+
+`OAuthReturnRedirect` calls `classifyOAuthReturn(pathname, search, hash)`.
+
+| URL | Kind | Where it goes |
+| --- | --- | --- |
+| `/?connected=google` | Drive success | `/integrations?connected=google` |
+| `/?error=<message>` and no `error_code` or `error_description` | Drive failure | `/integrations?error=…` (Integrations toasts it) |
+| `?error=…&error_code=…&error_description=…` in the query or the hash | Auth failure | `/auth`, and the description is shown on the form (`role="alert"`) |
+| `/#access_token=…` | Successful implicit grant | Stays put. Do not redirect; the hash is the session. |
+
+Drive connect builds the bare `error` itself (`google-oauth-callback`). Supabase Auth adds `error_code`. Treating every `error` as Drive sends a signed-out user to `/integrations`, then `ProtectedRoute` replaces the URL with `/auth` and the reason disappears. That was BUG-019.
 
 ## Important Files
 
-- `src/pages/AuthPage.tsx` — Login/signup UI
-- `src/store/index.ts` — `useAuthStore` (signIn, signUp, signOut, refresh, OAuth, magic link)
-- `src/lib/supabase.ts` — Supabase client initialization
+- `src/pages/AuthPage.tsx` — Login/signup UI. Renders the auth-failure alert.
+- `src/store/index.ts` — `useAuthStore`. `refresh()` and `signIn` call `adoptProfile`.
+- `src/utils/auth-return.ts` — `classifyOAuthReturn`. Tested in `auth-return_test.ts`.
+- `src/utils/auth-session.ts` — `profileFromAuthUser`, `shouldClearAuthUser`. Tested in `auth-session_test.ts`.
+- `src/lib/supabase.ts` — Supabase client (`persistSession`, `detectSessionInUrl`; implicit flow).
 - `src/lib/auth.ts` — `requireUserId()` helper
-- `src/services/index.ts` → `UserService` class
+- `src/services/index.ts` → `UserService.profile()` (select, or insert a row when missing)
 - `src/App.tsx` — `ProtectedRoute`, `OAuthReturnRedirect`, auth state listener
 
 ## Data Flow
 
-- Auth tokens managed by `supabase-js` (persisted in localStorage).
-- User profile fetched from `profiles` table after successful auth.
-- `OAuthReturnRedirect` sends a Google Drive return (`connected=google`, or a bare `error`) to `/integrations`. A Supabase Auth failure (`error_code` / `error_description`, query or hash) stays on `/auth` and is shown there. A successful implicit grant hash is left untouched so the session can be read.
+- Auth tokens are stored by `supabase-js` in localStorage.
+- The `profiles` row is the in-app user. When that read throws and `getSession()` still has a user, the app enters with id, email, name, and picture from the auth user (`plan: 'free'`). A missing profile row is not a sign-out.
+- Drive returns are described above and in `docs/features/google-drive-integration.md`.
+
+## Decision
+
+Google sign-in stays on the Supabase redirect exchange. It does not use Google Identity Services or `signInWithIdToken`.
+
+The redirect client (`358190662911-omfekllnaukume72861nfp2hfhkf4ins`) has `https://qcywswnrknzwovvaixjl.supabase.co/auth/v1/callback` as a redirect URI. It has no Authorized JavaScript origins. A GIS button on `https://careerpilot-ai-6i93.onrender.com` and on `http://127.0.0.1:5173` was rejected with `401 invalid_client` / `no registered origin`. The ID-token grant itself is enabled (`POST /auth/v1/token?grant_type=id_token` returns `Bad ID token` for a fake token). Switching sign-in to that button requires adding those origins on the same client first.
+
+The account picker for the redirect flow still opens. Supabase has not created a session since 2026-11-11, which means the code exchange against the provider's client secret is what failed. Restoring login is a dashboard change, not an application change: paste the current client secret into Supabase → Authentication → Providers → Google. Steps are in `DEPLOY.md`.
 
 ## External Dependencies
 
-- Supabase Auth (email, OAuth, OTP providers)
+- Supabase Auth (email, OAuth, OTP)
+- Google OAuth for the sign-in provider (client secret stored in the Supabase dashboard, not in `GOOGLE_CLIENT_SECRET`)
 
 ## Common Failure Points
 
-- OAuth redirect may fail on static hosts without SPA rewrite rules (mitigated by `OAuthReturnRedirect` and `404.html` copy in build).
-- A failed Google sign-in comes back as `/?error=…&error_code=…&error_description=…`. That `error` key is shared with the Drive connect callback. Treating every `error` as Drive sends a signed-out user to `/integrations`, then `ProtectedRoute` drops them on `/auth` and discards the reason.
-- Google sign-in still uses the redirect code exchange. Supabase has not created a session since 2026-11-11. An ID-token button was tried and Google rejected it with `invalid_client` / `no registered origin` for both `http://127.0.0.1:5173` and `https://careerpilot-ai-6i93.onrender.com`. The OAuth client has the Supabase callback as a redirect URI and no Authorized JavaScript origins. Login comes back when the Google provider's client secret in Supabase matches that client, or when those origins are added.
-- If the `profiles` read fails after a session exists, the app still enters with the name and email from the auth user. An explicit `SIGNED_OUT` is what clears the user.
+- OAuth redirect may fail on static hosts without SPA rewrite rules. Returns land on `/` for that reason. `404.html` is copied from `index.html` at build time as a fallback. `/auth` on Render still responds 404 with the SPA body; the app then routes in the browser.
+- A failed Google sign-in that is classified as Drive never shows `error_description`.
+- A `profiles` failure used to set `user` to null and bounce a valid session back to `/auth`. `adoptProfile` keeps the auth user instead.
+- `supabase/config.toml` `site_url` is `http://127.0.0.1:3000` (a local `supabase init` template). The hosted Site URL is `https://careerpilot-ai-6i93.onrender.com`. Do not `supabase config push` that file over the hosted auth settings.
 
 ## Important Rules
 
-- Never expose Supabase service role key in frontend code.
-- Auth state changes trigger `onAuthStateChange` listener — do not duplicate this.
+- Never expose the Supabase service role key in frontend code.
+- Auth state changes go through the one `onAuthStateChange` listener in `App.tsx`. Do not add another that also loads the profile.
+- Classify a return with `classifyOAuthReturn` before routing it. `error_code` or `error_description` is Supabase Auth. A bare `error` or `connected=google` is Drive.
+- Do not redirect a URL whose hash contains `access_token`.
+- Clear the signed-in user only on `SIGNED_OUT`.
+- Do not replace the Google button with Google Identity Services until the OAuth client has Authorized JavaScript origins for every origin the button runs on.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` on the Edge Functions are the Drive/Gmail client. They are not the Supabase Auth Google provider secret.

@@ -20,8 +20,10 @@ IntegrationsPage → "Connect Google Drive"
     → redirects to Google consent screen
       → Google callback → google-oauth-callback Edge Function
         → stores tokens in integrations table (credentials column)
-          → redirects to /integrations?connected=google
+          → redirects to /?connected=google
 ```
+
+`google-oauth-callback` always redirects to the site root, not to `/integrations`. Success is `/?connected=google`. Failure is `/?error=<message>` with no `error_code` and no `error_description`. `classifyOAuthReturn` (`src/utils/auth-return.ts`) sends those to `/integrations`. A Supabase Auth failure uses the same `error` key and also sets `error_code`; that one stays on `/auth`. See `docs/features/authentication.md`.
 
 ### Google Doc Import
 ```
@@ -87,4 +89,4 @@ resume-actions { action: 'sync_drive' }
 - Credentials are NEVER exposed to the frontend (security invoker RPC pattern)
 - Token refresh is handled server-side only
 - `RequireGoogleDocGate` checks integration status on app load
-- The `connected` query param triggers `OAuthReturnRedirect` in `App.tsx`
+- The `connected=google` query, and a bare `error` with no `error_code`, trigger `OAuthReturnRedirect` in `App.tsx`. Do not treat every `error` query as Drive — Supabase Auth failures include `error_code` and belong on `/auth` (`classifyOAuthReturn`).

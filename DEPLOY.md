@@ -154,10 +154,24 @@ Frontend deploys (Vercel/Render) are unchanged — this workflow only updates Su
 
 ### Google OAuth (Supabase Auth + Drive/Docs)
 
-1. Create OAuth credentials in [Google Cloud Console](https://console.cloud.google.com/)
-2. Enable Google provider in Supabase Dashboard → Authentication → Providers
-3. Set redirect URI: `https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback`
-4. Set Edge Function redirect: `https://YOUR_PROJECT_REF.supabase.co/functions/v1/google-oauth-callback`
+Sign-in and Drive/Gmail are two credential stores. Updating one does not update the other.
+
+**Sign-in** (the Google button on `/auth`):
+
+1. Create a Web OAuth client in [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Credentials.
+2. Authorized redirect URI: `https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback`. This project uses `https://qcywswnrknzwovvaixjl.supabase.co/auth/v1/callback` and client `358190662911-omfekllnaukume72861nfp2hfhkf4ins`.
+3. Supabase Dashboard → Authentication → Providers → Google: enable it, and paste that client id and the **current** client secret.
+4. Site URL and redirect allow list are set after the frontend deploy (below). The hosted Site URL is `https://careerpilot-ai-6i93.onrender.com`.
+
+The account picker can still open when the secret in Supabase no longer matches Google Cloud. Supabase then creates no session and the browser returns to `/auth`. The last session on this project was 2026-11-11. Paste the current secret and save; no app deploy is required for that to take effect. The login form shows `error_description` when the failure comes back as `error_code` (see `docs/features/authentication.md`).
+
+This client has no Authorized JavaScript origins. A Google Identity Services / `signInWithIdToken` button is rejected with `401 invalid_client` / `no registered origin` on the live site and on `http://127.0.0.1:5173`. Add those origins before replacing the redirect button.
+
+**Drive, Docs, and Gmail** (Integrations, not the login button):
+
+1. Edge Function secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`.
+2. Redirect URI: `https://YOUR_PROJECT_REF.supabase.co/functions/v1/google-oauth-callback`.
+3. The callback returns to `/?connected=google`, or `/?error=<message>` with no `error_code`. `classifyOAuthReturn` sends those to `/integrations`. Do not point this callback at the Supabase Auth redirect URI.
 
 ## 3. Scheduler (pg_cron)
 
