@@ -1232,7 +1232,7 @@ is edited) happens after the account is chosen.
 **Fix:** Auth failures stay on `/auth` and the `error_description` is shown on the form.
 Drive connect (`connected=google` or a bare `error`) still goes to `/integrations`. A
 successful implicit-grant hash is not redirected, so the session tokens can be read. A login
-page that already has a session continues into the app.
+page that already has a session continues into the app. Contract: `docs/features/authentication.md`.
 
 **Validation:** `auth-return_test.ts`. Browser: the reproduced `/?error=server_error&error_code=unexpected_failure&…` URL shows the message on the login form instead of a blank sign-in screen.
 
@@ -1252,6 +1252,6 @@ page that already has a session continues into the app.
 - `src/store/index.ts`
 - `src/App.tsx`
 
-**Fix:** Not in application code. In Google Cloud → Credentials, open that client, copy the current client secret into Supabase → Authentication → Providers → Google, and keep redirect URI `https://qcywswnrknzwovvaixjl.supabase.co/auth/v1/callback`. The app now keeps a session when the profiles row cannot be read, and only `SIGNED_OUT` clears it, so a successful exchange is not bounced back to the login page.
+**Fix:** Not in application code. In Google Cloud → Credentials, open that client, copy the current client secret into Supabase → Authentication → Providers → Google, and keep redirect URI `https://qcywswnrknzwovvaixjl.supabase.co/auth/v1/callback`. The app now keeps a session when the profiles row cannot be read, and only `SIGNED_OUT` clears it, so a successful exchange is not bounced back to the login page. Steps and the two credential stores: `DEPLOY.md` and `docs/features/authentication.md`.
 
 **Validation:** `auth-session_test.ts`. Clicking an ID-token button on the production origin opened Google's "Access blocked: no registered origin" page. The redirect button still reaches the account picker.

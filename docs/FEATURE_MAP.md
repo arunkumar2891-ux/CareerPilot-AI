@@ -8,11 +8,13 @@ For deeper feature context, see `docs/features/*.md`.
 ## Authentication
 
 - **Entry:** `src/pages/AuthPage.tsx`
-- **UI:** `src/pages/AuthPage.tsx`
-- **State:** `src/store/index.ts` → `useAuthStore`
+- **UI:** `src/pages/AuthPage.tsx` (auth failures render in a `role="alert"` on the form)
+- **State:** `src/store/index.ts` → `useAuthStore` (`adoptProfile` keeps the auth user when `profiles` cannot be read)
 - **Services:** `src/services/index.ts` → `UserService`
 - **Supabase Client:** `src/lib/supabase.ts`, `src/lib/auth.ts`
-- **Auth Provider:** Supabase Auth (email/password, Google OAuth, magic link)
+- **Return routing:** `src/utils/auth-return.ts` → `classifyOAuthReturn` (tested in `auth-return_test.ts`). Drive is `connected=google` or a bare `error`. Supabase Auth failures also set `error_code` and stay on `/auth`. A `#access_token` hash is left untouched.
+- **Session clear:** `src/utils/auth-session.ts` → `shouldClearAuthUser` / `profileFromAuthUser` (tested in `auth-session_test.ts`). Only `SIGNED_OUT` clears the user.
+- **Auth Provider:** Supabase Auth (email/password, Google OAuth redirect, magic link). Sign-in details and the client-secret failure since 2026-11-11 are in `docs/features/authentication.md`.
 
 ---
 
@@ -226,6 +228,7 @@ before changing any of it — several of these files encode fixes for specific b
 - **Backend:** `supabase/functions/google-oauth-start/`, `google-oauth-callback/`, `google-access-token/`
 - **Shared:** `supabase/functions/_shared/google-drive.ts`, `google-doc-sync.ts`, `credentials.ts`
 - **Utils:** `src/utils/google.ts`
+- **Return to the app:** `/?connected=google` or `/?error=<message>` with no `error_code`. `src/utils/auth-return.ts` routes those to `/integrations`. An `error_code` on the same URL is a sign-in failure, not a Drive failure.
 
 ---
 

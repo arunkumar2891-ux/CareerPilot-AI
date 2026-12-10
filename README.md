@@ -208,7 +208,7 @@ Project documentation:
 - A Supabase project
 - Gemini API key for AI functionality
 - Apify token for the automated LinkedIn search
-- Google OAuth credentials for summary email (Gmail), auto-apply, and optional Docs/Drive sync
+- Google OAuth credentials for sign-in (Supabase Auth → Google provider) and, separately, for summary email (Gmail), auto-apply, and optional Docs/Drive sync (Edge Function secrets)
 
 ## Local development
 
@@ -296,7 +296,7 @@ Optional configuration includes:
 | `GEMINI_API_KEY_FALLBACK` | Second Gemini account (used when primary is rate-limited) |
 | `GROQ_API_KEY` | Third fallback after both Gemini keys |
 | `AI_TIMEOUT_MS`, `AI_ATS_TIMEOUT_MS`, `AI_MAX_RETRIES` | Adjusts AI timeouts and retries |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google Docs/Drive OAuth |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google Docs/Drive/Gmail OAuth for Edge Functions. Not the Supabase Auth Google provider secret used by the login button. |
 | `DEPLOY_SYNC_SECRET` | Authenticates the deploy-triggered CareerPilot Google Doc sync |
 | `LATEX_COMPILER_URL` | Overrides the PDF compiler endpoint |
 
@@ -338,6 +338,7 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` on the static host, update 
 ## Notes and limits
 
 - UI motion honors `prefers-reduced-motion`; orbital loaders fall back to static rings and page transitions are skipped on mobile.
+- Google sign-in uses the Supabase Auth Google provider (redirect exchange). Drive, Docs, and Gmail use the Edge Function `GOOGLE_CLIENT_*` secrets. If the login button returns to `/auth` after the account picker, the provider's client secret is stale — paste the current secret in Supabase → Authentication → Providers → Google. See [docs/features/authentication.md](docs/features/authentication.md) and [DEPLOY.md](DEPLOY.md).
 - Google Docs and Drive features require a Google Cloud OAuth client with the requested scopes and a connected user account.
 - PDFs depend on the configured LaTeX compiler service.
 - ATS scoring and resume-linked Copilot use the configured AI provider; quality depends on the supplied resume content and should be reviewed before use.

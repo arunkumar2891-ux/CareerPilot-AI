@@ -178,6 +178,22 @@ Those fixes are easy to undo by accident, so:
  `btoa(JSON.stringify(...))` is an encoding, not a signature. Use
  `_shared/oauth-state.ts`. The signing key falls back to `SUPABASE_SERVICE_ROLE_KEY` on purpose,
  so the protection needs no new configuration to be effective.
+- **Google sign-in and Google Drive connect both return to `/` with an `error` query.**
+ Drive's callback sets only `error` (or `connected=google`). Supabase Auth also sets
+ `error_code` and `error_description`. Route with `classifyOAuthReturn`
+ (`src/utils/auth-return.ts`). Sending every `error` to `/integrations` drops a signed-out
+ user on `/auth` and hides the reason (BUG-019). Do not redirect a hash that contains
+ `access_token`.
+- **A missing `profiles` row is not a sign-out.** `adoptProfile` keeps a session user via
+ `profileFromAuthUser`. Clear the in-app user only on `SIGNED_OUT`
+ (`shouldClearAuthUser`). `INITIAL_SESSION` with a null session is the logged-out startup.
+- **Do not replace the Google button with Google Identity Services until that client
+ has Authorized JavaScript origins for every origin the button runs on.** Client
+ `358190662911-omfekllnaukume72861nfp2hfhkf4ins` has the Supabase Auth callback as a redirect
+ URI and no JavaScript origins, so an ID-token button returns `invalid_client` /
+ `no registered origin`. Sign-in stays on the redirect exchange. The provider client secret
+ is dashboard state, separate from Edge Function `GOOGLE_CLIENT_SECRET`. A picker that
+ returns to `/auth` with no new session means that secret is stale (BUG-020).
 - **Secret checks must fail closed.** `if (secret && authHeader !== …)` skips the check entirely
  when the secret is unset. Use `_shared/scheduler-auth.ts` → `checkSchedulerAuth`, which returns
  **503 for a missing secret** and 401 for a wrong one — a silently-dead scheduler otherwise looks
@@ -440,6 +456,8 @@ inside its atomic claim, so nothing else needs to know about the toggle.
 | Job detail modal (badges, match panel, apply-via-email) | `src/components/jobs/JobDetailDialog.tsx` |
 | Jobs filter + apply-eligibility logic (tested) | `src/utils/job-filters.ts` + `job-filters_test.ts` |
 | Signed OAuth `state` | `supabase/functions/_shared/oauth-state.ts` |
+| Auth return routing (sign-in vs Drive) | `src/utils/auth-return.ts` → `classifyOAuthReturn` |
+| Session kept when `profiles` cannot be read | `src/utils/auth-session.ts` → `profileFromAuthUser`, `shouldClearAuthUser` |
 | Scheduler endpoint auth (fail-closed) | `supabase/functions/_shared/scheduler-auth.ts` |
 | Multi-cache invalidation helper | `src/utils/query-keys.ts` → `invalidateAll` |
 | Daily-run provisioning decisions (tested) | `src/utils/daily-automation.ts` + `daily-automation_test.ts` |

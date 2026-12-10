@@ -14,7 +14,7 @@ Autonomous AI-powered job search platform. Users connect their resume corpus, co
 | Backend | Supabase Edge Functions (Deno runtime) |
 | Database | Supabase (PostgreSQL + RLS + Storage) |
 | AI | Gemini (primary), Groq (secondary) — called from Edge Functions |
-| Auth | Supabase Auth (email/password, OAuth, magic link) |
+| Auth | Supabase Auth (email/password, Google OAuth redirect, magic link). Return URLs are split in `src/utils/auth-return.ts`; a missing `profiles` row does not sign the user out (`src/utils/auth-session.ts`). |
 | Integrations | Google Drive/Docs, Apify (job scraping), LinkedIn |
 | Deployment | Vercel/Render (SPA static), GitHub Actions (Edge Functions) |
 
