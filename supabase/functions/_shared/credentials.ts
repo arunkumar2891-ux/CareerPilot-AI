@@ -45,6 +45,34 @@ export async function getIntegrationCredentials(
 }
 
 /**
+ * Like `getIntegrationCredentials`, but only for an integration the user has
+ * left connected. Disconnecting in Integrations keeps the stored credentials,
+ * so without this a stale personal token keeps overriding the env secret.
+ */
+export async function getConnectedIntegrationCredentials(
+  userId: string,
+  name: string,
+): Promise<Record<string, string>> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from('integrations')
+    .select('credentials, status')
+    .eq('user_id', userId)
+    .eq('name', name)
+    .maybeSingle();
+  return connectedCredentials(data);
+}
+
+export function connectedCredentials(
+  row: { credentials?: unknown; status?: unknown } | null | undefined,
+): Record<string, string> {
+  if (!row || row.status !== 'connected') return {};
+  return (row.credentials as Record<string, string>) ?? {};
+}
+
+export type CredentialSource = 'integration' | 'secret' | 'none';
+
+/**
  * Resolve a credential that can come from either the user's own connected
  * integration or a platform-wide environment secret.
  *
@@ -64,10 +92,38 @@ export function getSecretOrIntegration(
   integrationCreds: Record<string, string>,
   integrationKey = 'token',
 ): string {
-  return integrationCreds[integrationKey] ||
-    integrationCreds.apiKey ||
-    Deno.env.get(secretName) ||
-    '';
+  return resolveSecretOrIntegration(secretName, integrationCreds, integrationKey).value;
+}
+
+export function resolveSecretOrIntegration(
+  secretName: string,
+  integrationCreds: Record<string, string>,
+  integrationKey = 'token',
+): { value: string; source: CredentialSource } {
+  const own = integrationCreds[integrationKey] || integrationCreds.apiKey;
+  if (own) return { value: own, source: 'integration' };
+  const secret = Deno.env.get(secretName);
+  if (secret) return { value: secret, source: 'secret' };
+  return { value: '', source: 'none' };
+}
+
+/**
+ * Append where a rejected credential came from. A per-user token silently
+ * outranks the env secret, so "rotated the secret, still 401" is otherwise
+ * indistinguishable from "the new secret is wrong".
+ */
+export function explainCredentialRejection(
+  message: string,
+  source: CredentialSource,
+  secretName: string,
+  integrationName: string,
+): string {
+  if (!/HTTP 40[13]\b/.test(message)) return message;
+  if (source === 'integration') {
+    return `${message} [The token used is the personal ${integrationName} token saved in Integrations, ` +
+      `which overrides the ${secretName} secret. Update it there, or disconnect it to use the secret.]`;
+  }
+  return `${message} [The token used is the ${secretName} Edge Function secret.]`;
 }
 
 export async function getUserSettings(userId: string): Promise<Record<string, unknown>> {

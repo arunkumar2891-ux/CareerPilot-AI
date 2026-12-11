@@ -1,5 +1,11 @@
 import type { NodeExecutor, NodeResult, RunContext, WorkflowNodeRow, WorkflowEdgeRow } from './types.ts';
-import { getSecretOrIntegration, getIntegrationCredentials, getUserSettings } from '../credentials.ts';
+import {
+  explainCredentialRejection,
+  getConnectedIntegrationCredentials,
+  getIntegrationCredentials,
+  getUserSettings,
+  resolveSecretOrIntegration,
+} from '../credentials.ts';
 import { resolveTemplate } from './graph.ts';
 import { createAdminClient } from '../supabase-admin.ts';
 import { buildEmailSummaryBlock } from './execution-persistence.ts';
@@ -439,9 +445,14 @@ export const nodeExecutors: Record<string, NodeExecutor> = {
   apify: {
     async execute(ctx, node, input) {
       const action = node.config.action as string || 'start_run';
-      const creds = await getIntegrationCredentials(ctx.userId, 'Apify');
-      const token = getSecretOrIntegration('APIFY_TOKEN', creds);
+      const creds = await getConnectedIntegrationCredentials(ctx.userId, 'Apify');
+      const { value: token, source: tokenSource } = resolveSecretOrIntegration('APIFY_TOKEN', creds);
       if (!token) throw new Error('APIFY_TOKEN not configured');
+      const apifyFetch = <T>(url: string, init: RequestInit, label: string): Promise<T> =>
+        fetchJsonChecked<T>(url, init, 30000, label).catch((err) => {
+          const message = err instanceof Error ? err.message : String(err);
+          throw new Error(explainCredentialRejection(message, tokenSource, 'APIFY_TOKEN', 'Apify'));
+        });
       const actorId = String(node.config.actorId || 'curious_coder~linkedin-jobs-scraper');
 
       if (action === 'start_run') {
@@ -470,7 +481,7 @@ export const nodeExecutors: Record<string, NodeExecutor> = {
         ctx.variables.jobSearchQuery = apifyInput.keywords;
         ctx.variables.linkedinSearchUrl = apifyInput.linkedinUrl;
 
-        const json = await fetchJsonChecked<{ data?: { id: string; defaultDatasetId: string } }>(
+        const json = await apifyFetch<{ data?: { id: string; defaultDatasetId: string } }>(
           `https://api.apify.com/v2/acts/${actorId}/runs?token=${token}`,
           {
             method: 'POST',
@@ -485,7 +496,6 @@ export const nodeExecutors: Record<string, NodeExecutor> = {
               ...(apifyInput.workType ? { f_WT: apifyInput.workType, workType: apifyInput.workType } : {}),
             }),
           },
-          30000,
           'Apify start run',
         );
         if (!json.data?.id) throw new Error('Apify start failed: response missing run id');
@@ -503,7 +513,7 @@ export const nodeExecutors: Record<string, NodeExecutor> = {
         const url = `https://api.apify.com/v2/acts/${actorId}/runs/${runId}?token=${token}`;
         let json: { data?: { status?: string } };
         try {
-          json = await fetchJsonChecked(url, {}, 30000, 'Apify status check');
+          json = await apifyFetch(url, {}, 'Apify status check');
           ctx.variables.apifyPollErrors = 0;
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
@@ -554,7 +564,7 @@ export const nodeExecutors: Record<string, NodeExecutor> = {
         let lastError: Error | null = null;
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
-            const items = await fetchJsonChecked<unknown[]>(url, {}, 30000, 'Apify dataset fetch');
+            const items = await apifyFetch<unknown[]>(url, {}, 'Apify dataset fetch');
             return { output: items, status: 'success' };
           } catch (err) {
             lastError = err instanceof Error ? err : new Error(String(err));

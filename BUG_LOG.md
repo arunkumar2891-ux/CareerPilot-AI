@@ -1302,3 +1302,20 @@ page that already has a session continues into the app. Contract: `docs/features
 **Fix:** The browser client and the Edge Function admin/user clients retry a `PGRST303` response across 0.5s, 1s, 2s, and 4s. A single 100ms retry was already deployed and the 401 still reached the UI; measured cases on hosted projects often clear after 1–2 seconds and sometimes take longer. If every attempt still fails, Dashboard → Project Settings → Infrastructure, PostgREST 14.18 or newer, or a project restart. An `sb_secret_` service-role key is minted into a fresh JWT by the gateway on each call, so the same rejection hits Edge Functions. The legacy `service_role` JWT (Settings → API Keys → Legacy) has an old `iat` and does not trip this check.
 
 **Validation:** `postgrest-retry_test.ts`.
+
+## BUG-023 — Apify scrape still fails after rotating `APIFY_TOKEN`
+
+**Status:** Fixed in code. Needs an Edge Function deploy (`workflow-run`, `workflow-step`).
+**Feature:** Job search / Apify scrape
+
+**Symptom:** The Apify scrape step fails with an HTTP 401/403. Rotating the key in Apify and running `supabase secrets set APIFY_TOKEN=...` changes nothing.
+
+**Root Cause:** Since the multi-user change (`c9bde4c`), `getSecretOrIntegration()` prefers a personal token saved in Integrations → Apify over the `APIFY_TOKEN` secret. A token saved there before the rotation keeps being sent. Disconnecting the integration did not help either, because `getIntegrationCredentials()` ignored `status` and the toggle keeps `credentials`. The error never said which token Apify rejected.
+
+**Files:**
+- `supabase/functions/_shared/credentials.ts` (+ `credentials_test.ts`)
+- `supabase/functions/_shared/workflow/nodes.ts`
+
+**Fix:** The Apify node reads the integration through `getConnectedIntegrationCredentials`, so a disconnected row no longer shadows the secret. Per-user precedence is unchanged. A 401/403 from Apify now says whether the personal Integrations token or the `APIFY_TOKEN` secret was used. To recover now: Integrations → Apify → Update token with the new key, or disconnect it to fall back to the secret.
+
+**Validation:** `credentials_test.ts`, all of `_shared/workflow/` under Deno.
